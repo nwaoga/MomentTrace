@@ -5,10 +5,10 @@ using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MomentTrace.Core;
+using MomentTrace.Desktop.Controls;
 using MomentTrace.Presentation;
 using MomentTrace.Storage;
 using System;
@@ -96,7 +96,7 @@ public partial class MainWindow : Window
     // Vertical-only so the search bar left edge matches Timeline/Overview content (margin 12).
     private static readonly Thickness DefaultTopCommandPadding = new(0, 8, 0, 8);
     private bool _isMacChromeMode;
-    private static readonly Dictionary<string, Bitmap> BitmapCache = new(StringComparer.OrdinalIgnoreCase);
+    private const int IconPathCacheCapacity = 512;
     private static readonly Dictionary<string, string?> IconPathCache = new(StringComparer.OrdinalIgnoreCase);
 
     public MainWindow(SqliteActivityStore? store = null, IActivityRecorder? recorder = null)
@@ -148,6 +148,9 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _refreshTimer.Stop();
+            ImageBitmap.Replace(DetailIconImage, null);
+            ImageBitmap.Replace(DetailPreviewImage, null);
+            ImageBitmap.Replace(PreviewModalImage, null);
             if (_recorder is not null)
             {
                 _recorder.ActivityChanged -= Recorder_ActivityChanged;
@@ -567,6 +570,9 @@ public partial class MainWindow : Window
     private void CloseDetailPane()
     {
         _isDetailPaneVisible = false;
+        _lastDetailedMomentId = null;
+        ImageBitmap.Replace(DetailIconImage, null);
+        ImageBitmap.Replace(DetailPreviewImage, null);
         ApplyDetailPaneVisibility();
     }
 
@@ -974,7 +980,7 @@ public partial class MainWindow : Window
         DetailGlyphText.Text = "MT";
         DetailGlyphText.Foreground = new SolidColorBrush(_currentTheme.Accent);
         DetailGlyphText.IsVisible = true;
-        DetailIconImage.Source = null;
+        ImageBitmap.Replace(DetailIconImage, null);
         DetailIconImage.IsVisible = false;
         DetailTitleText.Text = "Select a moment";
         DetailSubtitleText.Text = "Click a moment to inspect it";
@@ -996,7 +1002,7 @@ public partial class MainWindow : Window
         SetActionButtonActive(PinMomentButton, false);
         SetActionButtonActive(BookmarkMomentButton, false);
         SetDetailActionsEnabled(false);
-        DetailPreviewImage.Source = null;
+        ImageBitmap.Replace(DetailPreviewImage, null);
         DetailPreviewHost.IsVisible = false;
         RefreshDetailSectionHeaders();
     }
@@ -1212,13 +1218,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        var previewImage = GetPreviewImage(previewPath);
+        var previewImage = ImageBitmap.Load(previewPath);
         if (previewImage is null)
         {
             return;
         }
 
-        PreviewModalImage.Source = previewImage;
+        ImageBitmap.Replace(PreviewModalImage, previewImage);
         PreviewModalTitleText.Text = selected.Title;
         PreviewModalSubtitleText.Text = $"{selected.AppName} · {selected.CapturedSpan}";
         PreviewModalPathText.Text = previewPath;
@@ -1229,7 +1235,7 @@ public partial class MainWindow : Window
     private void ClosePreviewModal()
     {
         PreviewModalOverlay.IsVisible = false;
-        PreviewModalImage.Source = null;
+        ImageBitmap.Replace(PreviewModalImage, null);
         PreviewModalTitleText.Text = "Preview";
         PreviewModalSubtitleText.Text = "Captured screenshot";
         PreviewModalPathText.Text = string.Empty;
@@ -1259,7 +1265,7 @@ public partial class MainWindow : Window
 
     private void SetDetailPreview(ActivityMomentViewModel selected)
     {
-        DetailPreviewImage.Source = null;
+        ImageBitmap.Replace(DetailPreviewImage, null);
         DetailPreviewHost.IsVisible = false;
 
         var previewPath = GetBestPreviewPath(selected);
@@ -1268,7 +1274,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var previewImage = GetPreviewImage(previewPath);
+        var previewImage = ImageBitmap.Load(previewPath);
         if (previewImage is not null)
         {
             DetailPreviewImage.Source = previewImage;
@@ -1293,13 +1299,13 @@ public partial class MainWindow : Window
 
     private void SetDetailIcon(ActivityMomentViewModel selected)
     {
-        DetailIconImage.Source = null;
+        ImageBitmap.Replace(DetailIconImage, null);
         DetailIconImage.IsVisible = false;
         DetailGlyphText.IsVisible = true;
         DetailIconImage.Stretch = Stretch.Uniform;
 
         var previewImage = ShouldPreferPreviewInDetailHeader(selected)
-            ? GetPreviewImage(selected.ThumbnailPath) ?? GetPreviewImage(selected.ScreenshotPath)
+            ? ImageBitmap.Load(selected.ThumbnailPath) ?? ImageBitmap.Load(selected.ScreenshotPath)
             : null;
         if (previewImage is not null)
         {
@@ -1311,7 +1317,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var iconImage = GetIconImage(selected);
+        var iconImage = ImageBitmap.Load(AppIconProvider.GetIcon(selected.ExecutablePath, selected.AppName, selected.ProcessName));
         if (iconImage is not null)
         {
             DetailGlyphHost.Background = new SolidColorBrush(_currentTheme.RaisedSurface);
@@ -1878,8 +1884,7 @@ public partial class MainWindow : Window
 
     private void ShowOverviewPage()
     {
-        _isDetailPaneVisible = false;
-        ApplyDetailPaneVisibility();
+        CloseDetailPane();
         TimelinePage.IsVisible = false;
         OverviewPage.IsVisible = true;
         SettingsPageHost.IsVisible = false;
@@ -1896,8 +1901,7 @@ public partial class MainWindow : Window
                 : WorkspaceNav.Timeline;
         }
 
-        _isDetailPaneVisible = false;
-        ApplyDetailPaneVisibility();
+        CloseDetailPane();
         TimelinePage.IsVisible = false;
         OverviewPage.IsVisible = false;
         SettingsPageHost.IsVisible = true;
@@ -2988,30 +2992,6 @@ public partial class MainWindow : Window
 
     private static string ColorToHex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
 
-    private static Bitmap? GetPreviewImage(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            return null;
-        }
-
-        try
-        {
-            if (BitmapCache.TryGetValue(path, out var cachedBitmap))
-            {
-                return cachedBitmap;
-            }
-
-            var bitmap = new Bitmap(path);
-            BitmapCache[path] = bitmap;
-            return bitmap;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     private static string? GetExistingPath(string? path)
     {
         return !string.IsNullOrWhiteSpace(path) && File.Exists(path)
@@ -3029,33 +3009,13 @@ public partial class MainWindow : Window
 
         var path = AppIconProvider.GetIcon(session.ExecutablePath, session.AppName, session.ProcessName);
         var existingPath = GetExistingPath(path);
+        if (IconPathCache.Count >= IconPathCacheCapacity)
+        {
+            IconPathCache.Clear();
+        }
+
         IconPathCache[cacheKey] = existingPath;
         return existingPath;
-    }
-
-    private static Bitmap? GetIconImage(ActivityMomentViewModel session)
-    {
-        var path = AppIconProvider.GetIcon(session.ExecutablePath, session.AppName, session.ProcessName);
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            return null;
-        }
-
-        try
-        {
-            if (BitmapCache.TryGetValue(path, out var cachedBitmap))
-            {
-                return cachedBitmap;
-            }
-
-            var bitmap = new Bitmap(path);
-            BitmapCache[path] = bitmap;
-            return bitmap;
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     private static OverviewTopApplicationRow ToOverviewTopApplicationRow(TopApplicationViewModel app)

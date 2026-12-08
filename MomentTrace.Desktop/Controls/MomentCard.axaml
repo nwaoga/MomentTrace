@@ -15,8 +15,8 @@
               Background="{DynamicResource ElevatedPanelBrush}"
               ClipToBounds="True">
         <Grid>
-          <Image x:Name="PreviewImage"
-                 Stretch="UniformToFill" />
+          <local:DeferredImage SourcePath="{Binding PreviewPath, RelativeSource={RelativeSource AncestorType=local:MomentCard}}"
+                               Stretch="UniformToFill" />
           <Border Background="{Binding AccentFill, RelativeSource={RelativeSource AncestorType=local:MomentCard}}"
                   CornerRadius="999"
                   HorizontalAlignment="Left"

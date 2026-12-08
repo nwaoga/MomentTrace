@@ -1,9 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media.Imaging;
-using System;
-using System.Collections.Generic;
-using System.IO;
 
 namespace MomentTrace.Desktop.Controls;
 
@@ -12,7 +8,6 @@ public sealed class DeferredImage : Image
     public static readonly StyledProperty<string?> SourcePathProperty =
         AvaloniaProperty.Register<DeferredImage, string?>(nameof(SourcePath));
 
-    private static readonly Dictionary<string, Bitmap> BitmapCache = new(StringComparer.OrdinalIgnoreCase);
     private bool _isAttached;
 
     static DeferredImage()
@@ -36,7 +31,7 @@ public sealed class DeferredImage : Image
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         _isAttached = false;
-        Source = null;
+        ImageBitmap.Replace(this, null);
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -47,27 +42,6 @@ public sealed class DeferredImage : Image
             return;
         }
 
-        Source = null;
-
-        var path = SourcePath;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            return;
-        }
-
-        try
-        {
-            if (!BitmapCache.TryGetValue(path, out var bitmap))
-            {
-                bitmap = new Bitmap(path);
-                BitmapCache[path] = bitmap;
-            }
-
-            Source = bitmap;
-        }
-        catch
-        {
-            Source = null;
-        }
+        ImageBitmap.Replace(this, ImageBitmap.Load(SourcePath));
     }
 }

@@ -1,7 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media.Imaging;
-using System.IO;
 
 namespace MomentTrace.Desktop.Controls;
 
@@ -34,15 +32,9 @@ public partial class MomentCard : UserControl
     public static readonly StyledProperty<string?> PreviewPathProperty =
         AvaloniaProperty.Register<MomentCard, string?>(nameof(PreviewPath));
 
-    static MomentCard()
-    {
-        PreviewPathProperty.Changed.AddClassHandler<MomentCard>((card, _) => card.UpdatePreviewImage());
-    }
-
     public MomentCard()
     {
         InitializeComponent();
-        UpdatePreviewImage();
     }
 
     public string? Title
@@ -97,28 +89,5 @@ public partial class MomentCard : UserControl
     {
         get => GetValue(PreviewPathProperty);
         set => SetValue(PreviewPathProperty, value);
-    }
-
-    private void UpdatePreviewImage()
-    {
-        PreviewImage.Source = null;
-        PreviewImage.IsVisible = false;
-
-        var path = PreviewPath;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            return;
-        }
-
-        try
-        {
-            PreviewImage.Source = new Bitmap(path);
-            PreviewImage.IsVisible = true;
-        }
-        catch
-        {
-            PreviewImage.Source = null;
-            PreviewImage.IsVisible = false;
-        }
     }
 }

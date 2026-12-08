@@ -31,7 +31,9 @@ public sealed class ActivityItemViewModel : ActivityMomentViewModel
 
 file static class ImageCache
 {
+    private const int Capacity = 64;
     private static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Queue<string> CachedPaths = new();
 
     public static ImageSource? GetImage(string? path)
     {
@@ -45,23 +47,31 @@ file static class ImageCache
             return cached;
         }
 
+        ImageSource? result = null;
         try
         {
+            using var stream = File.OpenRead(path);
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.DecodePixelWidth = 420;
-            image.UriSource = new Uri(path, UriKind.Absolute);
+            image.StreamSource = stream;
             image.EndInit();
             image.Freeze();
 
-            Cache[path] = image;
-            return image;
+            result = image;
         }
         catch
         {
-            Cache[path] = null;
-            return null;
         }
+
+        if (CachedPaths.Count >= Capacity)
+        {
+            Cache.Remove(CachedPaths.Dequeue());
+        }
+
+        CachedPaths.Enqueue(path);
+        Cache.Add(path, result);
+        return result;
     }
 }
