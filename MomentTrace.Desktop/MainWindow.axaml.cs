@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     private readonly IActivityRecorder? _recorder;
     private readonly DesktopWindowPreferences _preferences;
     private readonly DispatcherTimer _refreshTimer;
+    private readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMinutes(5) };
     private readonly List<TimelineActivity> _visibleActivities = [];
     private IReadOnlyList<TimelineActivity> _selectedDateActivities = [];
     private IReadOnlyList<ActivityMomentViewModel> _sessions = [];
@@ -142,12 +143,15 @@ public partial class MainWindow : Window
             // User profile rail is commented out for now; revisit account/identity UI later.
             // InitializeProfileRail();
             _refreshTimer.Start();
+            _previewTimer.Tick += async (_, _) => await _settingsPage!.TrimPreviewsAsync();
+            _previewTimer.Start();
             await ReloadAsync();
             await ShowFirstRunOnboardingAsync();
         };
         Closed += (_, _) =>
         {
             _refreshTimer.Stop();
+            _previewTimer.Stop();
             ImageBitmap.Replace(DetailIconImage, null);
             ImageBitmap.Replace(DetailPreviewImage, null);
             ImageBitmap.Replace(PreviewModalImage, null);

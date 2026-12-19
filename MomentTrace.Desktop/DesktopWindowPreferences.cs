@@ -29,6 +29,8 @@ public sealed class DesktopWindowPreferences
     private string[] _adultBlocklistDomains = [];
 
     public double Opacity { get; set; } = 1.0;
+    public int PreviewLimitMiB { get; set; } = 2048;
+    public int PreviewDays { get; set; } = 30;
 
     public string TimelineViewMode { get; set; } = "Cards";
 

@@ -97,6 +97,8 @@ public partial class SettingsPage : UserControl
 
         LoadCurrentSettings(_preferences.Opacity, currentTimelineViewMode, currentTheme);
         LoadPrivacySettings();
+        PreviewSize.Value = _preferences.PreviewLimitMiB;
+        PreviewAge.Value = _preferences.PreviewDays;
         LoadWhereILive();
         ShowSettingsSection("Recording");
         _ = LoadRecentPrivacyChoicesAsync();
@@ -183,18 +185,69 @@ public partial class SettingsPage : UserControl
         CopyBuildInfoStatusText.Text = string.Empty;
     }
 
+    private readonly System.Threading.SemaphoreSlim _previewLock = new(1);
+
+    private async void SavePreviewLimits_Click(object? sender, RoutedEventArgs e)
+    {
+        if (PreviewSize.Value is not decimal size || PreviewAge.Value is not decimal days ||
+            size != decimal.Truncate(size) || days != decimal.Truncate(days) ||
+            size is < 1 or > 1048576 || days is < 1 or > 36500)
+        {
+            ScreenshotsHealthText.Text = "Enter positive whole numbers for both limits.";
+            return;
+        }
+        var previous = (_preferences.PreviewLimitMiB, _preferences.PreviewDays);
+        try
+        {
+            _preferences.PreviewLimitMiB = (int)size;
+            _preferences.PreviewDays = (int)days;
+            _preferences.Save();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            (_preferences.PreviewLimitMiB, _preferences.PreviewDays) = previous;
+            ScreenshotsHealthText.Text = "Could not save storage limits. Previous limits still apply.";
+            return;
+        }
+        await TrimPreviewsAsync();
+    }
+
+    internal async Task TrimPreviewsAsync()
+    {
+        await _previewLock.WaitAsync();
+        try
+        {
+            var size = _preferences.PreviewLimitMiB;
+            var days = _preferences.PreviewDays;
+            if (size is < 1 or > 1048576 || days is < 1 or > 36500)
+            {
+                ScreenshotsHealthText.Text = "Invalid storage limits. Save new limits to resume cleanup.";
+                return;
+            }
+            var result = await Task.Run(() => PreviewCache.Trim(MomentTracePaths.AppDataDirectory,
+                size * 1048576L, DateTime.UtcNow.AddDays(-days)));
+            ScreenshotsHealthText.Text = $"{result.Bytes / 1048576d:N1} MiB across {result.Count:N0} previews"
+                + (result.Failures > 0 ? " (cleanup incomplete)" : "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ScreenshotsHealthText.Text = "Preview cleanup failed. Check folder permissions.";
+        }
+        finally
+        {
+            _previewLock.Release();
+        }
+    }
+
     private async Task LoadHealthStatusAsync()
     {
-        var screenshotsPath = MomentTracePaths.ScreenshotsDirectory;
         var iconsPath = MomentTracePaths.IconsDirectory;
         var privacyCount = _preferences.CustomBlockedApps.Length
             + _preferences.CustomBlockedDomains.Length
             + (_preferences.ExcludeAdultWebsites ? _preferences.AdultBlocklistDomains.Length : 0);
 
         HealthUpdatedText.Text = $"Checked {DateTime.Now:t}";
-        ScreenshotsHealthText.Text = Directory.Exists(screenshotsPath)
-            ? $"{CountFiles(screenshotsPath):N0} cached files"
-            : "No screenshot cache yet";
+        await TrimPreviewsAsync();
         IconsHealthText.Text = Directory.Exists(iconsPath)
             ? $"{CountFiles(iconsPath):N0} cached icons"
             : "No icon cache yet";

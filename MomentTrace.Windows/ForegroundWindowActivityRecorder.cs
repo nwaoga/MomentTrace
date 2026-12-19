@@ -436,12 +436,21 @@ public sealed class ForegroundWindowActivityRecorder(
 
                 var screenshotPath = Path.Combine(
                     screenshotDirectory,
-                    $"{DateTimeOffset.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.png");
+                    $"{DateTimeOffset.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.jpg");
 
                 using var bitmap = new Bitmap(width, height);
-                using var graphics = Graphics.FromImage(bitmap);
-                graphics.CopyFromScreen(rect.Left, rect.Top, 0, 0, new Size(width, height));
-                bitmap.Save(screenshotPath, ImageFormat.Png);
+                using (var graphics = Graphics.FromImage(bitmap))
+                    graphics.CopyFromScreen(rect.Left, rect.Top, 0, 0, new Size(width, height));
+                var scale = 1920d / Math.Max(width, height);
+                if (scale < 1)
+                {
+                    using var resized = new Bitmap(bitmap, Math.Max(1, (int)(width * scale)), Math.Max(1, (int)(height * scale)));
+                    resized.Save(screenshotPath, ImageFormat.Jpeg);
+                }
+                else
+                {
+                    bitmap.Save(screenshotPath, ImageFormat.Jpeg);
+                }
 
                 return screenshotPath;
             }

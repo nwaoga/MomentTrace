@@ -359,6 +359,17 @@
                          FontSize="11"
                          VerticalAlignment="Center" />
             </Grid>
+            <StackPanel Spacing="6">
+              <TextBlock Text="Screenshot and thumbnail storage" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+              <TextBlock Text="Older previews are permanently removed when either limit is reached. Timeline entries stay available." TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" />
+              <WrapPanel>
+                <TextBlock Text="MiB" VerticalAlignment="Center" />
+                <NumericUpDown x:Name="PreviewSize" Minimum="1" Maximum="1048576" Width="120" Margin="8,0,16,0" />
+                <TextBlock Text="Days" VerticalAlignment="Center" />
+                <NumericUpDown x:Name="PreviewAge" Minimum="1" Maximum="36500" Width="110" Margin="8,0,16,0" />
+                <Button Content="Save and clean up" Click="SavePreviewLimits_Click" />
+              </WrapPanel>
+            </StackPanel>
             <Grid ColumnDefinitions="*,14,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="12">
               <Border Classes="settingsMetric">
                 <StackPanel Spacing="4">
