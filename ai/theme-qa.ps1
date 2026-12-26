@@ -138,7 +138,7 @@ $qaMomentTraceRoot = Join-Path $qaAppDataRoot "MomentTrace"
 $qaDatabasePath = Join-Path $qaMomentTraceRoot "timeline.db"
 $settingsPath = Join-Path $qaMomentTraceRoot "settings.json"
 $realDatabasePath = Join-Path (Join-Path $env:APPDATA "MomentTrace") "timeline.db"
-$exePath = Join-Path $PSScriptRoot "..\\MomentTrace.Desktop\\bin\\Debug\\net8.0-windows\\MomentTrace.Desktop.exe"
+$exePath = Join-Path $PSScriptRoot "..\\MomentTrace.Desktop\\bin\\Debug\\net8.0-windows10.0.19041.0\\MomentTrace.Desktop.exe"
 
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 New-Item -ItemType Directory -Path $qaMomentTraceRoot -Force | Out-Null

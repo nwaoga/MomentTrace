@@ -14,6 +14,7 @@ If macOS shell behavior changes, re-check these shortcuts while the shell is ope
 
 - `Cmd+,`
 - `Cmd+F`
+- `Cmd+K`
 - `Cmd+1`
 - `Cmd+2`
 - `Cmd+W`

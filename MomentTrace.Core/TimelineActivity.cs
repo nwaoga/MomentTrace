@@ -20,6 +20,8 @@ public sealed class TimelineActivity
 
     public string? ThumbnailPath { get; init; }
 
+    public string? ScreenshotOcrText { get; init; }
+
     public ActivityKind Kind { get; init; }
 
     public DateTimeOffset StartedAt { get; init; }

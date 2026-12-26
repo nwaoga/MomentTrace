@@ -14,6 +14,8 @@ public interface IActivityStore
 
     Task SetBookmarkedAsync(long id, bool isBookmarked, CancellationToken cancellationToken = default);
 
+    Task SetScreenshotOcrTextAsync(long id, string? text, CancellationToken cancellationToken = default);
+
     Task DeleteAsync(long id, CancellationToken cancellationToken = default);
 
     Task DeleteAllAsync(CancellationToken cancellationToken = default);

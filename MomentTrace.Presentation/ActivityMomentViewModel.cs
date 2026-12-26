@@ -59,6 +59,8 @@ public class ActivityMomentViewModel(TimelineActivity activity)
 
     public string? ThumbnailPath => Activity.ThumbnailPath;
 
+    public string? ScreenshotOcrText => Activity.ScreenshotOcrText;
+
     public string Kind => Activity.Kind.ToString();
 
     public ActivityCategory Category => _classification.Category;

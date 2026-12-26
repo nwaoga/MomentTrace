@@ -3,7 +3,7 @@ param(
     [string]$AssemblyVersion = "",
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
-    [string]$Framework = "net8.0-windows",
+    [string]$Framework = "net8.0-windows10.0.19041.0",
     [string]$ProjectPath = "",
     [string]$ExecutableName = "MomentTrace.Desktop.exe",
     [string]$PublishDir = "",

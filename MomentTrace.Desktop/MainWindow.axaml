@@ -608,6 +608,27 @@
                             </Button>
                         </Grid>
                     </Border>
+                    <Border x:Name="DayReplayNavHighlight" Classes="navItem">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border x:Name="DayReplayNavAccent" Classes="navAccent" />
+                            <Button x:Name="DayReplayNavButton"
+                                    Classes="nav"
+                                    Grid.Column="1"
+                                    Click="DayReplayNavButton_Click"
+                                    HorizontalContentAlignment="Stretch">
+                                <Grid ColumnDefinitions="28,*" ColumnSpacing="10">
+                                    <PathIcon x:Name="DayReplayNavIcon"
+                                              Classes="navIcon"
+                                              Foreground="{DynamicResource MutedTextBrush}"
+                                              Data="M12,2 C6.48,2 2,6.48 2,12 C2,17.52 6.48,22 12,22 C17.52,22 22,17.52 22,12 C22,6.48 17.52,2 12,2 Z M10,16.5 L10,7.5 L16,12 Z" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" MinWidth="0">
+                                        <TextBlock x:Name="DayReplayNavTitle" Text="Day Replay" Classes="navTitle" />
+                                        <TextBlock x:Name="DayReplayNavSubtitle" Text="Scrub the day" Classes="navSubtitle" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                        </Grid>
+                    </Border>
                 </StackPanel>
 
                 <ScrollViewer Grid.Row="2"
@@ -873,7 +894,7 @@
                                          TextChanged="SearchTextBox_TextChanged"
                                          GotFocus="SearchTextBox_GotFocus"
                                          LostFocus="SearchTextBox_LostFocus"
-                                         PlaceholderText="Search moments, sessions, apps, or websites..."
+                                         PlaceholderText="Search moments, sessions, apps, websites, or screenshot text..."
                                          PlaceholderForeground="{DynamicResource SubtleTextBrush}"
                                          Background="Transparent"
                                          BorderThickness="0"
@@ -2247,6 +2268,11 @@
                     </Grid>
                 </StackPanel>
             </ScrollViewer>
+
+            <Panel x:Name="DayReplayPageHost"
+                   Grid.Row="1"
+                   IsVisible="False"
+                   Margin="12,8,4,0" />
 
             <Panel x:Name="SettingsPageHost"
                    Grid.Row="1"

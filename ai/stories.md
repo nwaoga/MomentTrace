@@ -21,6 +21,9 @@
 
 ## Done
 
+- [x] [2026-12-26 16:25 UTC] Add in-app find shortcuts so `Ctrl+K`/`Ctrl+F` on Windows and `Cmd+K`/`Cmd+F` on macOS focus the existing search box. Find from Settings returns to the previous workspace page first.
+- [x] [2026-12-26 17:05 UTC] Add a Day Replay workspace page that plays the selected day's existing moments and screenshots with previous/next, play/pause, slider scrubbing, and Show in Timeline.
+- [x] [2026-12-26 17:20 UTC] Add local screenshot OCR on Windows and include recognized screenshot text in desktop search. Existing captures are backfilled in the background.
 - [x] Create repo-local AI continuity documents for planning, architecture, decisions, stories, and prompts.
 - [x] Split active planning content out of README.
 - [x] `AB#88` / `AB#92`: Overview daily story dashboard.

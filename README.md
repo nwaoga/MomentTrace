@@ -58,6 +58,7 @@ The Windows installer is built with Inno Setup from a self-contained `MomentTrac
 - Theme system with Midnight, GitHub Light, Starbucks Reserve, Nero Roast, Costa Afterglow, Espresso (Mono), and Hot White palettes
 - Real alpha transparency control that keeps theme colours while making the app more or less clear
 - Overview page with daily activity heatmap and lightweight productivity analytics
+- Day Replay page that scrubs the selected day's captured moments and screenshots
 - Designed empty and low-data overview states so sparse days still feel intentional
 - Memory-oriented session grouping into moments rather than raw activity rows
 - Rule-based local activity classification for browsing, development, communication, documents, research, and screenshot capture
@@ -70,7 +71,8 @@ The Windows installer is built with Inno Setup from a self-contained `MomentTrac
 - Tray menu for open, pause, resume, and exit
 - Timestamped activity history
 - Local SQLite storage
-- Search, activity type filtering, pinning, and detail view
+- Search, activity type filtering, pinning, and detail view, with `Ctrl+K` / `Cmd+K` focusing the search box
+- Local screenshot OCR so search can find text inside captured moments on Windows
 - Left-rail filters for Library (saved moments, notes, bookmarks) and Sources (apps, websites, files)
 - Date filtering with Today, Yesterday, then concrete activity dates
 - Auto-refreshing date filters after Windows resume and local day changes
@@ -113,7 +115,7 @@ This split is intentional. Future macOS support should add platform-specific ser
 
 The WPF app now acts more like a Windows shell over shared timeline data. It still owns WPF controls, some legacy tray/startup wiring, custom window chrome, Windows icons, screenshot previews, settings, and installer/startup wiring.
 
-`MomentTrace.Desktop` is the active Avalonia shell for cross-platform UI work. It targets both `net8.0` and `net8.0-windows`, reads the same local SQLite timeline through `MomentTrace.Storage`, and binds timeline groups, Overview analytics, and the right-side detail surface from `MomentTrace.Presentation`. The Windows target now starts the shared Windows foreground recorder, shows local screenshot previews, resolves real app icons through `MomentTrace.Windows`, supports single-instance reopen behavior, provides tray/background behavior for the shipped Windows shell, and refreshes the UI when new activity lands. On macOS, the shell now defers to native traffic-light window controls, keeps the titlebar visually blended with the app surface, wires common Command-key shortcuts like settings, search, and close, and uses a menu bar status item as the background-running equivalent of the Windows tray icon. Custom chrome remains in use for the Windows shell, delete confirmations, and the first Settings health/status panel. Main window creation now happens before background recorder startup so the Avalonia shell appears reliably even if recorder initialization is slow. Installer packaging and the remaining Windows startup integration still live in `MomentTrace.App` and `MomentTrace.Windows`.
+`MomentTrace.Desktop` is the active Avalonia shell for cross-platform UI work. It targets both `net8.0` and `net8.0-windows10.0.19041.0`, reads the same local SQLite timeline through `MomentTrace.Storage`, and binds timeline groups, Overview analytics, and the right-side detail surface from `MomentTrace.Presentation`. The Windows target now starts the shared Windows foreground recorder, shows local screenshot previews, resolves real app icons through `MomentTrace.Windows`, supports single-instance reopen behavior, provides tray/background behavior for the shipped Windows shell, and refreshes the UI when new activity lands. On macOS, the shell now defers to native traffic-light window controls, keeps the titlebar visually blended with the app surface, wires common Command-key shortcuts like settings, search, and close, and uses a menu bar status item as the background-running equivalent of the Windows tray icon. Custom chrome remains in use for the Windows shell, delete confirmations, and the first Settings health/status panel. Main window creation now happens before background recorder startup so the Avalonia shell appears reliably even if recorder initialization is slow. Installer packaging and the remaining Windows startup integration still live in `MomentTrace.App` and `MomentTrace.Windows`.
 
 ## Requirements
 
@@ -146,7 +148,7 @@ dotnet run --project .\MomentTrace.Desktop\MomentTrace.Desktop.csproj
 Run the Avalonia shell with the Windows recorder and Windows app-icon provider:
 
 ```powershell
-dotnet run --project .\MomentTrace.Desktop\MomentTrace.Desktop.csproj -f net8.0-windows
+dotnet run --project .\MomentTrace.Desktop\MomentTrace.Desktop.csproj -f net8.0-windows10.0.19041.0
 ```
 
 Launch minimized to the tray:
@@ -447,7 +449,7 @@ dotnet run --project ./MomentTrace.Desktop/MomentTrace.Desktop.csproj
 3. Verify keyboard shortcuts:
 
 - `Cmd+,` opens Settings.
-- `Cmd+F` focuses the search box.
+- `Cmd+F` or `Cmd+K` focuses the search box.
 - `Cmd+1` switches to Timeline.
 - `Cmd+2` switches to Overview.
 - `Cmd+W` closes the main window.
@@ -728,7 +730,7 @@ No AI provider is registered today. AI summaries, recommendations, and conversat
 ```powershell
 dotnet publish .\MomentTrace.Desktop\MomentTrace.Desktop.csproj `
   -c Release `
-  -f net8.0-windows `
+  -f net8.0-windows10.0.19041.0 `
   -r win-x64 `
   --self-contained true `
   -p:PublishSingleFile=true `

@@ -22,6 +22,7 @@
     <ProjectReference Include="..\MomentTrace.Core\MomentTrace.Core.csproj" />
     <ProjectReference Include="..\MomentTrace.Presentation\MomentTrace.Presentation.csproj" />
     <ProjectReference Include="..\MomentTrace.Desktop\MomentTrace.Desktop.csproj" />
+    <ProjectReference Include="..\MomentTrace.Storage\MomentTrace.Storage.csproj" />
   </ItemGroup>
 
 </Project>

@@ -17,7 +17,7 @@
 - Immediate refresh pass for pin, bookmark, note, delete, and view-switch changes across Timeline and Overview.
 - Stability QA sweep across empty, sparse, normal, and dense data states.
 - Windows custom chrome must keep resize handles and avoid duplicate native caption buttons.
-- macOS `Cmd+,`, `Cmd+F`, `Cmd+1`, `Cmd+2`, and `Cmd+W` shortcut behavior has been verified on real hardware.
+- macOS `Cmd+,`, `Cmd+F`, `Cmd+1`, `Cmd+2`, and `Cmd+W` shortcut behavior has been verified on real hardware. `Cmd+K` now aliases the same in-app find action as `Cmd+F`.
 
 ## Handoff Summary
 

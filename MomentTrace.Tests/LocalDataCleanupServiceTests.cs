@@ -85,6 +85,7 @@ public sealed class LocalDataCleanupServiceTests : IDisposable
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<IReadOnlyList<TimelineActivity>> QueryAsync(TimelineQuery query, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TimelineActivity>>([]);
         public Task SetBookmarkedAsync(long id, bool isBookmarked, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SetScreenshotOcrTextAsync(long id, string? text, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task SetNoteAsync(long id, string? note, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task SetPinnedAsync(long id, bool isPinned, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task UpdateEndAsync(long id, DateTimeOffset endedAt, CancellationToken cancellationToken = default) => Task.CompletedTask;

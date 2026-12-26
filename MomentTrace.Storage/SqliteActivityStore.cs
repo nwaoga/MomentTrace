@@ -62,6 +62,7 @@ public sealed class SqliteActivityStore(string databasePath) : IActivityStore
         await EnsureColumnAsync(connection, "thumbnail_path", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "note", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "is_bookmarked", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await EnsureColumnAsync(connection, "screenshot_ocr_text", "TEXT NULL", cancellationToken);
     }
 
     public async Task<long> AddAsync(TimelineActivity activity, CancellationToken cancellationToken = default)
@@ -72,10 +73,10 @@ public sealed class SqliteActivityStore(string databasePath) : IActivityStore
         var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO activities (
-                app_name, window_title, process_name, bundle_identifier, executable_path, resource, screenshot_path, thumbnail_path, kind, started_at, ended_at, is_pinned, note, is_bookmarked
+                app_name, window_title, process_name, bundle_identifier, executable_path, resource, screenshot_path, thumbnail_path, kind, started_at, ended_at, is_pinned, note, is_bookmarked, screenshot_ocr_text
             )
             VALUES (
-                $app_name, $window_title, $process_name, $bundle_identifier, $executable_path, $resource, $screenshot_path, $thumbnail_path, $kind, $started_at, $ended_at, $is_pinned, $note, $is_bookmarked
+                $app_name, $window_title, $process_name, $bundle_identifier, $executable_path, $resource, $screenshot_path, $thumbnail_path, $kind, $started_at, $ended_at, $is_pinned, $note, $is_bookmarked, $screenshot_ocr_text
             );
             SELECT last_insert_rowid();
             """;
@@ -153,6 +154,23 @@ public sealed class SqliteActivityStore(string databasePath) : IActivityStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task SetScreenshotOcrTextAsync(long id, string? text, CancellationToken cancellationToken = default)
+    {
+        await using var connection = CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE activities
+            SET screenshot_ocr_text = $screenshot_ocr_text
+            WHERE id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$screenshot_ocr_text", text is null ? DBNull.Value : text);
+
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task DeleteAsync(long id, CancellationToken cancellationToken = default)
     {
         await using var connection = CreateConnection();
@@ -188,7 +206,7 @@ public sealed class SqliteActivityStore(string databasePath) : IActivityStore
 
         if (!string.IsNullOrWhiteSpace(query.SearchText))
         {
-            filters.Add("(app_name LIKE $search OR window_title LIKE $search OR process_name LIKE $search)");
+            filters.Add("(app_name LIKE $search OR window_title LIKE $search OR process_name LIKE $search OR screenshot_ocr_text LIKE $search)");
             command.Parameters.AddWithValue("$search", $"%{query.SearchText.Trim()}%");
         }
 
@@ -212,7 +230,7 @@ public sealed class SqliteActivityStore(string databasePath) : IActivityStore
 
         command.Parameters.AddWithValue("$limit", Math.Clamp(query.Limit, 1, 100000));
         command.CommandText = $"""
-            SELECT id, app_name, window_title, process_name, bundle_identifier, executable_path, resource, screenshot_path, thumbnail_path, kind, started_at, ended_at, is_pinned, note, is_bookmarked
+            SELECT id, app_name, window_title, process_name, bundle_identifier, executable_path, resource, screenshot_path, thumbnail_path, kind, started_at, ended_at, is_pinned, note, is_bookmarked, screenshot_ocr_text
             FROM activities
             {(filters.Count > 0 ? "WHERE " + string.Join(" AND ", filters) : string.Empty)}
             ORDER BY is_pinned DESC, started_at DESC
@@ -257,6 +275,7 @@ public sealed class SqliteActivityStore(string databasePath) : IActivityStore
         command.Parameters.AddWithValue("$is_pinned", activity.IsPinned ? 1 : 0);
         command.Parameters.AddWithValue("$note", (object?)activity.Note ?? DBNull.Value);
         command.Parameters.AddWithValue("$is_bookmarked", activity.IsBookmarked ? 1 : 0);
+        command.Parameters.AddWithValue("$screenshot_ocr_text", (object?)activity.ScreenshotOcrText ?? DBNull.Value);
     }
 
     private static TimelineActivity ReadActivity(SqliteDataReader reader)
@@ -277,7 +296,8 @@ public sealed class SqliteActivityStore(string databasePath) : IActivityStore
             EndedAt = DateTimeOffset.Parse(reader.GetString(11)),
             IsPinned = reader.GetInt32(12) == 1,
             Note = reader.IsDBNull(13) ? null : reader.GetString(13),
-            IsBookmarked = reader.GetInt32(14) == 1
+            IsBookmarked = reader.GetInt32(14) == 1,
+            ScreenshotOcrText = reader.FieldCount > 15 && !reader.IsDBNull(15) ? reader.GetString(15) : null
         };
     }
 

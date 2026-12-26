@@ -51,7 +51,7 @@ public partial class App : Application
             StartupTrace("OnFrameworkInitializationCompleted: store created");
             _recorder = CreateRecorder(_store);
             StartupTrace($"OnFrameworkInitializationCompleted: recorder created = {_recorder is not null}");
-            var mainWindow = new MainWindow(_store, _recorder);
+            var mainWindow = new MainWindow(_store, _recorder, CreateOcrEngine());
             _mainWindow = mainWindow;
             StartupTrace("OnFrameworkInitializationCompleted: main window constructed");
             desktop.MainWindow = mainWindow;
@@ -106,6 +106,15 @@ public partial class App : Application
         return new ForegroundWindowActivityRecorder(store, () => DesktopWindowPreferences.Load().ToPrivacyFilterOptions());
 #else
         return OperatingSystem.IsMacOS() ? new MacForegroundActivityRecorder(store) : null;
+#endif
+    }
+
+    private static IScreenshotOcrEngine? CreateOcrEngine()
+    {
+#if WINDOWS
+        return new WindowsScreenshotOcrEngine();
+#else
+        return OperatingSystem.IsMacOS() ? new MacScreenshotOcrEngine() : null;
 #endif
     }
 

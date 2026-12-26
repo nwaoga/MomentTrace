@@ -18,6 +18,7 @@ public sealed class LocalMetadataSearchProvider : ISearchProvider
             activity.WindowTitle,
             activity.ProcessName,
             activity.Resource,
+            activity.ScreenshotOcrText,
             classification.Title,
             classification.Description,
             classification.Category);

@@ -43,6 +43,10 @@ public partial class MainWindow : Window
     private readonly DetailContextBuilder _detailContextBuilder = new(RuleBasedActivityClassifier.Default);
     private readonly SqliteActivityStore _store;
     private readonly IActivityRecorder? _recorder;
+    private readonly IScreenshotOcrEngine? _ocrEngine;
+    private readonly ScreenshotOcrBackfillService? _ocrBackfill;
+    private readonly DispatcherTimer _ocrTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private bool _ocrBackfillRunning;
     private readonly DesktopWindowPreferences _preferences;
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMinutes(5) };
@@ -62,6 +66,7 @@ public partial class MainWindow : Window
     private WorkspaceNav _activeWorkspaceNav = WorkspaceNav.Timeline;
     private WorkspaceNav _previousWorkspaceNav = WorkspaceNav.Timeline;
     private SettingsPage? _settingsPage;
+    private DayReplayPage? _dayReplayPage;
     private DateTime? _timelineFocusStart;
     private DateTime? _timelineFocusEnd;
     private DesktopAppThemePalette _currentTheme;
@@ -100,13 +105,15 @@ public partial class MainWindow : Window
     private const int IconPathCacheCapacity = 512;
     private static readonly Dictionary<string, string?> IconPathCache = new(StringComparer.OrdinalIgnoreCase);
 
-    public MainWindow(SqliteActivityStore? store = null, IActivityRecorder? recorder = null)
+    public MainWindow(SqliteActivityStore? store = null, IActivityRecorder? recorder = null, IScreenshotOcrEngine? ocrEngine = null)
     {
         StartupTrace("MainWindow: ctor enter");
         InitializeComponent();
         StartupTrace("MainWindow: InitializeComponent complete");
         _store = store ?? new SqliteActivityStore(SqliteActivityStore.DefaultDatabasePath);
         _recorder = recorder;
+        _ocrEngine = ocrEngine;
+        _ocrBackfill = ocrEngine is null ? null : new ScreenshotOcrBackfillService(_store, ocrEngine);
         _preferences = DesktopWindowPreferences.Load();
         _currentTheme = DesktopAppThemePalette.Find(_preferences.Theme);
         _overviewBuilder = new OverviewPresentationBuilder(_timelineBuilder);
@@ -121,9 +128,11 @@ public partial class MainWindow : Window
         ApplyTimelineViewMode(_preferences.TimelineViewMode);
         ApplyDetailPaneVisibility();
         InitializeSettingsPage();
+        InitializeDayReplayPage();
         SettingsNavSubtitle.Text = AppBuildIdentity.ShortVersion;
         SetActiveNavState();
         ConfigurePlatformChrome();
+        SearchTextBox.PlaceholderText = ShellFindShortcut.PlaceholderHint(_isMacChromeMode);
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _refreshTimer.Tick += async (_, _) => await ReloadAsync();
         AddHandler(InputElement.PointerWheelChangedEvent, GlobalPointerWheelChanged, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -145,16 +154,24 @@ public partial class MainWindow : Window
             _refreshTimer.Start();
             _previewTimer.Tick += async (_, _) => await _settingsPage!.TrimPreviewsAsync();
             _previewTimer.Start();
+            _ocrTimer.Tick += async (_, _) => await RunScreenshotOcrBackfillAsync();
+            if (_ocrEngine?.IsAvailable == true)
+            {
+                _ocrTimer.Start();
+            }
             await ReloadAsync();
+            await RunScreenshotOcrBackfillAsync();
             await ShowFirstRunOnboardingAsync();
         };
         Closed += (_, _) =>
         {
             _refreshTimer.Stop();
             _previewTimer.Stop();
+            _ocrTimer.Stop();
             ImageBitmap.Replace(DetailIconImage, null);
             ImageBitmap.Replace(DetailPreviewImage, null);
             ImageBitmap.Replace(PreviewModalImage, null);
+            _dayReplayPage?.DisposePreview();
             if (_recorder is not null)
             {
                 _recorder.ActivityChanged -= Recorder_ActivityChanged;
@@ -241,6 +258,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (TryHandleDayReplayKey(e))
+        {
+            return;
+        }
+
+        if (ShellFindShortcut.Matches(e.Key, e.KeyModifiers, _isMacChromeMode))
+        {
+            FocusSearch();
+            e.Handled = true;
+            return;
+        }
+
         if (!_isMacChromeMode || (e.KeyModifiers & KeyModifiers.Meta) == 0)
         {
             return;
@@ -250,10 +279,6 @@ public partial class MainWindow : Window
         {
             case Key.OemComma:
                 ShowSettingsPage();
-                e.Handled = true;
-                break;
-            case Key.F:
-                FocusSearch();
                 e.Handled = true;
                 break;
             case Key.D1:
@@ -266,6 +291,10 @@ public partial class MainWindow : Window
                 ShowOverviewPage();
                 e.Handled = true;
                 break;
+            case Key.D3:
+                ShowDayReplayPage();
+                e.Handled = true;
+                break;
             case Key.W:
                 Close();
                 e.Handled = true;
@@ -275,6 +304,16 @@ public partial class MainWindow : Window
 
     private void FocusSearch()
     {
+        if (_activeWorkspaceNav == WorkspaceNav.Settings)
+        {
+            LeaveSettingsPage();
+        }
+        else if (_activeWorkspaceNav == WorkspaceNav.DayReplay)
+        {
+            _activeWorkspaceNav = WorkspaceNav.Timeline;
+            ShowTimelinePage();
+        }
+
         SearchTextBox.Focus();
         SearchTextBox.SelectAll();
     }
@@ -297,6 +336,13 @@ public partial class MainWindow : Window
             SaveTheme,
             ReloadAsync);
         SettingsPageHost.Children.Add(_settingsPage);
+    }
+
+    private void InitializeDayReplayPage()
+    {
+        _dayReplayPage = new DayReplayPage();
+        _dayReplayPage.OpenMomentRequested += momentId => _ = OpenReplayMomentAsync(momentId);
+        DayReplayPageHost.Children.Add(_dayReplayPage);
     }
 
     private async Task ShowFirstRunOnboardingAsync()
@@ -350,12 +396,39 @@ public partial class MainWindow : Window
 
                 await RefreshTimelineAsync();
                 await RefreshOverviewAsync();
+                RefreshDayReplay();
             }
             while (_reloadPending);
         }
         finally
         {
             _isReloading = false;
+        }
+    }
+
+    private async Task RunScreenshotOcrBackfillAsync()
+    {
+        if (_ocrBackfill is null || _ocrBackfillRunning)
+        {
+            return;
+        }
+
+        _ocrBackfillRunning = true;
+        try
+        {
+            if (await _ocrBackfill.ProcessBatchAsync())
+            {
+                _activityStoreSignature = string.Empty;
+                await ReloadAsync();
+            }
+        }
+        catch
+        {
+            // OCR backfill should never interrupt recording or shell navigation.
+        }
+        finally
+        {
+            _ocrBackfillRunning = false;
         }
     }
 
@@ -498,6 +571,11 @@ public partial class MainWindow : Window
         ShowOverviewPage();
     }
 
+    private void DayReplayNavButton_Click(object? sender, RoutedEventArgs e)
+    {
+        ShowDayReplayPage();
+    }
+
 
     private void SavedMomentsNavButton_Click(object? sender, RoutedEventArgs e)
     {
@@ -636,6 +714,7 @@ public partial class MainWindow : Window
         ClearTimelineFocusRange();
         await RefreshTimelineAsync();
         await RefreshOverviewAsync();
+        RefreshDayReplay();
     }
 
     private async void SearchTextBox_TextChanged(object? sender, TextChangedEventArgs e)
@@ -1880,19 +1959,27 @@ public partial class MainWindow : Window
 
     private void ShowTimelinePage()
     {
+        HideWorkspacePages();
         TimelinePage.IsVisible = true;
-        OverviewPage.IsVisible = false;
-        SettingsPageHost.IsVisible = false;
         SetActiveNavState();
     }
 
     private void ShowOverviewPage()
     {
         CloseDetailPane();
-        TimelinePage.IsVisible = false;
+        HideWorkspacePages();
         OverviewPage.IsVisible = true;
-        SettingsPageHost.IsVisible = false;
         ApplyOverviewTimelineContextState();
+        SetActiveNavState();
+    }
+
+    private void ShowDayReplayPage()
+    {
+        CloseDetailPane();
+        HideWorkspacePages();
+        DayReplayPageHost.IsVisible = true;
+        _activeWorkspaceNav = WorkspaceNav.DayReplay;
+        RefreshDayReplay();
         SetActiveNavState();
     }
 
@@ -1900,14 +1987,13 @@ public partial class MainWindow : Window
     {
         if (_activeWorkspaceNav != WorkspaceNav.Settings)
         {
-            _previousWorkspaceNav = _activeWorkspaceNav is WorkspaceNav.Overview
-                ? WorkspaceNav.Overview
+            _previousWorkspaceNav = _activeWorkspaceNav is WorkspaceNav.Overview or WorkspaceNav.DayReplay
+                ? _activeWorkspaceNav
                 : WorkspaceNav.Timeline;
         }
 
         CloseDetailPane();
-        TimelinePage.IsVisible = false;
-        OverviewPage.IsVisible = false;
+        HideWorkspacePages();
         SettingsPageHost.IsVisible = true;
         _activeWorkspaceNav = WorkspaceNav.Settings;
         SetActiveNavState();
@@ -1926,8 +2012,80 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_previousWorkspaceNav == WorkspaceNav.DayReplay)
+        {
+            ShowDayReplayPage();
+            return;
+        }
+
         _activeWorkspaceNav = WorkspaceNav.Timeline;
         ShowTimelinePage();
+    }
+
+    private void HideWorkspacePages()
+    {
+        TimelinePage.IsVisible = false;
+        OverviewPage.IsVisible = false;
+        DayReplayPageHost.IsVisible = false;
+        SettingsPageHost.IsVisible = false;
+        _dayReplayPage?.StopPlayback();
+    }
+
+    private void RefreshDayReplay()
+    {
+        if (_dayReplayPage is null || !DayReplayPageHost.IsVisible)
+        {
+            return;
+        }
+
+        var selectedDate = GetSelectedDate();
+        var model = DayReplayPresentationBuilder.Build(_visibleActivities, selectedDate, _timelineBuilder);
+        _dayReplayPage.Load(model, TimelineDateFilterBuilder.FormatDateLabel(selectedDate, DateTime.Today));
+    }
+
+    private async Task OpenReplayMomentAsync(long momentId)
+    {
+        ClearTimelineFocusRange();
+        _selectedRailSelection = RailSelection.Timeline;
+        _selectedMomentId = momentId;
+        _activeWorkspaceNav = WorkspaceNav.Timeline;
+        _isDetailPaneVisible = true;
+        ApplyDetailPaneVisibility();
+        ShowTimelinePage();
+        ApplyOverviewTimelineContextState();
+        await RefreshTimelineAsync();
+    }
+
+    private bool TryHandleDayReplayKey(KeyEventArgs e)
+    {
+        if (!DayReplayPageHost.IsVisible || _dayReplayPage is null || SearchTextBox.IsFocused)
+        {
+            return false;
+        }
+
+        if (e.Source is TextBox or ComboBox or Slider)
+        {
+            return false;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Left:
+                _dayReplayPage.Previous();
+                e.Handled = true;
+                return true;
+            case Key.Right:
+                _dayReplayPage.StopPlayback();
+                _dayReplayPage.Next();
+                e.Handled = true;
+                return true;
+            case Key.Space:
+                _dayReplayPage.TogglePlayback();
+                e.Handled = true;
+                return true;
+            default:
+                return false;
+        }
     }
 
     private string BuildTimelineSubtitle()
@@ -2084,7 +2242,7 @@ public partial class MainWindow : Window
             activities.Count,
             string.Join(",",
                 activities.Select(activity =>
-                    $"{activity.Id}:{activity.StartedAt.UtcTicks}:{activity.EndedAt.UtcTicks}:{activity.IsPinned}:{activity.IsBookmarked}:{activity.Note}")));
+                    $"{activity.Id}:{activity.StartedAt.UtcTicks}:{activity.EndedAt.UtcTicks}:{activity.IsPinned}:{activity.IsBookmarked}:{activity.Note}:{activity.ScreenshotOcrText?.Length ?? -1}")));
     }
 
     private void InvalidatePresentationCaches()
@@ -2680,23 +2838,26 @@ public partial class MainWindow : Window
     {
         var isOverview = OverviewPage.IsVisible;
         var isSettings = SettingsPageHost.IsVisible;
+        var isDayReplay = DayReplayPageHost.IsVisible;
 
         SetNavItemState(TimelineNavHighlight, TimelineNavAccent, TimelineNavButton, TimelineNavIcon, TimelineNavTitle, TimelineNavSubtitle,
-            !isOverview && !isSettings && _activeWorkspaceNav == WorkspaceNav.Timeline && _selectedRailSelection == RailSelection.Timeline);
+            !isOverview && !isSettings && !isDayReplay && _activeWorkspaceNav == WorkspaceNav.Timeline && _selectedRailSelection == RailSelection.Timeline);
         SetNavItemState(OverviewNavHighlight, OverviewNavAccent, OverviewNavButton, OverviewNavIcon, OverviewNavTitle, OverviewNavSubtitle,
             isOverview && _activeWorkspaceNav == WorkspaceNav.Overview);
+        SetNavItemState(DayReplayNavHighlight, DayReplayNavAccent, DayReplayNavButton, DayReplayNavIcon, DayReplayNavTitle, DayReplayNavSubtitle,
+            isDayReplay && _activeWorkspaceNav == WorkspaceNav.DayReplay);
         SetNavItemState(SavedMomentsNavHighlight, SavedMomentsNavAccent, SavedMomentsNavButton, SavedMomentsNavIcon, SavedMomentsNavTitle, SavedMomentsNavSubtitle,
-            !isOverview && !isSettings && _selectedRailSelection == RailSelection.SavedMoments);
+            !isOverview && !isSettings && !isDayReplay && _selectedRailSelection == RailSelection.SavedMoments);
         SetNavItemState(NotesNavHighlight, NotesNavAccent, NotesNavButton, NotesNavIcon, NotesNavTitle, NotesNavSubtitle,
-            !isOverview && !isSettings && _selectedRailSelection == RailSelection.Notes);
+            !isOverview && !isSettings && !isDayReplay && _selectedRailSelection == RailSelection.Notes);
         SetNavItemState(BookmarksNavHighlight, BookmarksNavAccent, BookmarksNavButton, BookmarksNavIcon, BookmarksNavTitle, BookmarksNavSubtitle,
-            !isOverview && !isSettings && _selectedRailSelection == RailSelection.Bookmarks);
+            !isOverview && !isSettings && !isDayReplay && _selectedRailSelection == RailSelection.Bookmarks);
         SetNavItemState(AppsNavHighlight, AppsNavAccent, AppsNavButton, AppsNavIcon, AppsNavTitle, AppsNavSubtitle,
-            !isOverview && !isSettings && _selectedRailSelection == RailSelection.Apps);
+            !isOverview && !isSettings && !isDayReplay && _selectedRailSelection == RailSelection.Apps);
         SetNavItemState(WebsitesNavHighlight, WebsitesNavAccent, WebsitesNavButton, WebsitesNavIcon, WebsitesNavTitle, WebsitesNavSubtitle,
-            !isOverview && !isSettings && _selectedRailSelection == RailSelection.Websites);
+            !isOverview && !isSettings && !isDayReplay && _selectedRailSelection == RailSelection.Websites);
         SetNavItemState(FilesNavHighlight, FilesNavAccent, FilesNavButton, FilesNavIcon, FilesNavTitle, FilesNavSubtitle,
-            !isOverview && !isSettings && _selectedRailSelection == RailSelection.Files);
+            !isOverview && !isSettings && !isDayReplay && _selectedRailSelection == RailSelection.Files);
         SetNavItemState(SettingsNavHighlight, SettingsNavAccent, SettingsNavButton, SettingsNavIcon, SettingsNavTitle, SettingsNavSubtitle,
             isSettings && _activeWorkspaceNav == WorkspaceNav.Settings);
     }
@@ -2896,7 +3057,8 @@ public partial class MainWindow : Window
             || Contains(session.MemoryDescription)
             || Contains(session.Location)
             || Contains(session.AppName)
-            || Contains(session.CategoryLabel);
+            || Contains(session.CategoryLabel)
+            || Contains(session.ScreenshotOcrText);
 
         bool Contains(string? value) =>
             !string.IsNullOrWhiteSpace(value)
@@ -3220,6 +3382,7 @@ public partial class MainWindow : Window
         None,
         Timeline,
         Overview,
+        DayReplay,
         Settings
     }
 
